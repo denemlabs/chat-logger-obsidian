@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "Chat Logger",
+  "version": "1.0",
+  "description": "Capture Claude.ai and ChatGPT conversations to Obsidian",
+  "permissions": ["storage", "activeTab", "alarms"],
+  "host_permissions": [
+    "https://claude.ai/*",
+    "https://chatgpt.com/*",
+    "http://localhost:27184/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://claude.ai/*", "https://chatgpt.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "Chat Logger",
+    "default_popup": "popup.html"
+  }
+}
