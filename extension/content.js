@@ -41,7 +41,7 @@ function getSelectors() {
   } else {
     return {
       // ChatGPT message containers
-      userMessage: '[data-message-author-role="user"], [class*="user-message"], div[class*="markdown"]:has(div[data-message-author-role="user"])',
+      userMessage: '[data-message-author-role="user"], [class*="user-message"]',
       assistantMessage: '[data-message-author-role="assistant"], [class*="assistant-message"]',
       messageContainer: '[class*="message"], [data-testid*="message"]',
       conversationTitle: 'h1, [class*="title"]',
@@ -80,46 +80,48 @@ function detectRole(el) {
 // === Find all messages on the page ===
 function findMessages() {
   const messages = [];
+  try {
+    // Strategy 1: Use role-specific selectors
+    const userEls = document.querySelectorAll(SELECTORS.userMessage);
+    const assistantEls = document.querySelectorAll(SELECTORS.assistantMessage);
 
-  // Strategy 1: Use role-specific selectors
-  const userEls = document.querySelectorAll(SELECTORS.userMessage);
-  const assistantEls = document.querySelectorAll(SELECTORS.assistantMessage);
+    if (userEls.length > 0 || assistantEls.length > 0) {
+      // Combine and sort by DOM position
+      const allEls = [
+        ...Array.from(userEls).map(el => ({ el, role: "user" })),
+        ...Array.from(assistantEls).map(el => ({ el, role: "assistant" }))
+      ];
+      allEls.sort((a, b) => {
+        if (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING) return -1;
+        return 1;
+      });
 
-  if (userEls.length > 0 || assistantEls.length > 0) {
-    // Combine and sort by DOM position
-    const allEls = [
-      ...Array.from(userEls).map(el => ({ el, role: "user" })),
-      ...Array.from(assistantEls).map(el => ({ el, role: "assistant" }))
-    ];
-    allEls.sort((a, b) => {
-      if (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING) return -1;
-      return 1;
-    });
-
-    for (const { el, role } of allEls) {
-      const text = extractMessageText(el);
-      if (text && text.length > 0) {
-        const id = el.getAttribute("data-id") || el.id || text.slice(0, 50);
-        messages.push({ role, text, id, element: el });
-      }
-    }
-  }
-
-  // Strategy 2: Generic message containers with role detection
-  if (messages.length === 0) {
-    const containers = document.querySelectorAll(SELECTORS.messageContainer);
-    for (const el of containers) {
-      const role = detectRole(el);
-      if (role) {
+      for (const { el, role } of allEls) {
         const text = extractMessageText(el);
-        if (text && text.length > 2) {
+        if (text && text.length > 0) {
           const id = el.getAttribute("data-id") || el.id || text.slice(0, 50);
           messages.push({ role, text, id, element: el });
         }
       }
     }
-  }
 
+    // Strategy 2: Generic message containers with role detection
+    if (messages.length === 0) {
+      const containers = document.querySelectorAll(SELECTORS.messageContainer);
+      for (const el of containers) {
+        const role = detectRole(el);
+        if (role) {
+          const text = extractMessageText(el);
+          if (text && text.length > 2) {
+            const id = el.getAttribute("data-id") || el.id || text.slice(0, 50);
+            messages.push({ role, text, id, element: el });
+          }
+        }
+      }
+    }
+  } catch (e) {
+    console.warn("[ChatLogger] findMessages error:", e.message);
+  }
   return messages;
 }
 
@@ -204,26 +206,29 @@ function sendToServer(conversation) {
 // === MutationObserver: watch for DOM changes ===
 const observer = new MutationObserver((mutations) => {
   let shouldCheck = false;
-  for (const mutation of mutations) {
-    if (mutation.addedNodes.length > 0) {
-      for (const node of mutation.addedNodes) {
-        if (node.nodeType === Node.ELEMENT_NODE) {
-          // Check if the added node contains message-like content
-          if (node.matches && (
-            node.matches(SELECTORS.messageContainer) ||
-            node.querySelector(SELECTORS.messageContainer) ||
-            node.matches(SELECTORS.userMessage) ||
-            node.matches(SELECTORS.assistantMessage) ||
-            node.querySelector(SELECTORS.userMessage) ||
-            node.querySelector(SELECTORS.assistantMessage)
-          )) {
-            shouldCheck = true;
-            break;
+  try {
+    for (const mutation of mutations) {
+      if (mutation.addedNodes.length > 0) {
+        for (const node of mutation.addedNodes) {
+          if (node.nodeType === Node.ELEMENT_NODE && node.matches) {
+            // Check if the added node contains message-like content
+            if (
+              node.matches(SELECTORS.messageContainer) ||
+              node.matches(SELECTORS.userMessage) ||
+              node.matches(SELECTORS.assistantMessage) ||
+              node.querySelector(SELECTORS.userMessage) ||
+              node.querySelector(SELECTORS.assistantMessage)
+            ) {
+              shouldCheck = true;
+              break;
+            }
           }
         }
       }
+      if (shouldCheck) break;
     }
-    if (shouldCheck) break;
+  } catch (e) {
+    // DOM might have changed during iteration, ignore
   }
   if (shouldCheck) {
     checkForNewMessages();
